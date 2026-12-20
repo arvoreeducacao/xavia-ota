@@ -25,7 +25,7 @@ services:
       # Security
       - PRIVATE_KEY_BASE_64=your_base64_encoded_private_key
       - ADMIN_PASSWORD=your_secure_admin_password
-      - UPLOAD_KEY=abc123def456
+      - UPLOAD_KEY=your-upload-key
 
       # Supabase Configuration
       - SUPABASE_URL=your_supabase_project_url

@@ -94,7 +94,7 @@ Check [this](./docs/laod_testing.md) on how to run load testing for your OTA ser
    DB_TYPE=postgres
    ADMIN_PASSWORD=your-admin-password
    PRIVATE_KEY_BASE_64=your-base64-encoded-private-key
-   UPLOAD_KEY=abc123def456
+   UPLOAD_KEY=your-upload-key
    POSTGRES_USER=postgres
    POSTGRES_PASSWORD=postgres
    POSTGRES_DB=releases_db
@@ -139,7 +139,7 @@ We provide a simple script `build-and-publish-app-release.sh` in the `scripts` f
 
 Example:
 ```shell
-./build-and-publish-app-release.sh 1.0.0 http://localhost:3000 abc123def456
+./build-and-publish-app-release.sh 1.0.0 http://localhost:3000 "$UPLOAD_KEY"
 ```
 
 This script will:
