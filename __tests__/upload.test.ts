@@ -12,6 +12,7 @@ import {
   FAILED_UPLOAD_WINDOW_MS,
   MAX_FAILED_UPLOAD_ATTEMPTS,
   MAX_FAILED_UPLOAD_ATTEMPTS_ALL_CLIENTS,
+  releaseUploadAttempt,
   reserveUploadAttempt,
   resetUploadAttemptsForTests,
   trackedUploadClientsForTests,
@@ -84,6 +85,16 @@ describe('Upload API', () => {
       expect((await postUpload(`198.51.100.${i}`))._getStatusCode()).toBe(401);
     }
     expect((await postUpload('192.0.2.1'))._getStatusCode()).toBe(429);
+  });
+
+  it('a right key releases only its own reservation', () => {
+    for (let i = 0; i < MAX_FAILED_UPLOAD_ATTEMPTS - 1; i++) {
+      expect(reserveUploadAttempt('shared-ip')).toBe(true);
+    }
+    expect(reserveUploadAttempt('shared-ip')).toBe(true);
+    releaseUploadAttempt('shared-ip');
+    expect(reserveUploadAttempt('shared-ip')).toBe(true);
+    expect(reserveUploadAttempt('shared-ip')).toBe(false);
   });
 
   it('forgets clients whose window expired', () => {

@@ -63,7 +63,13 @@ export function reserveUploadAttempt(clientId: string, now = Date.now()): boolea
 }
 
 export function releaseUploadAttempt(clientId: string): void {
-  attemptsByClient.delete(clientId);
+  const clientAttempts = attemptsByClient.get(clientId);
+  if (clientAttempts) {
+    clientAttempts.count -= 1;
+    if (clientAttempts.count <= 0) {
+      attemptsByClient.delete(clientId);
+    }
+  }
   if (attemptsAllClients && attemptsAllClients.count > 0) {
     attemptsAllClients.count -= 1;
   }
