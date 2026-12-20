@@ -9,6 +9,13 @@ import { StorageFactory } from '../../apiUtils/storage/StorageFactory';
 import AdmZip from 'adm-zip';
 import { ZipHelper } from '../../apiUtils/helpers/ZipHelper';
 import { HashHelper } from '../../apiUtils/helpers/HashHelper';
+import {
+  isUploadKeyConfigured,
+  isValidUploadKey,
+  releaseUploadAttempt,
+  reserveUploadAttempt,
+  uploadClientId,
+} from '../../apiUtils/helpers/UploadKeyHelper';
 
 export const config = {
   api: {
@@ -19,6 +26,19 @@ export const config = {
 export default async function uploadHandler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') {
     res.status(405).json({ error: 'Method not allowed' });
+    return;
+  }
+
+  if (!isUploadKeyConfigured(process.env.UPLOAD_KEY)) {
+    res
+      .status(503)
+      .json({ error: 'Upload disabled: UPLOAD_KEY is missing or is a published example' });
+    return;
+  }
+
+  const clientId = uploadClientId(req);
+  if (!reserveUploadAttempt(clientId)) {
+    res.status(429).json({ error: 'Too many failed upload attempts, try again later' });
     return;
   }
 
@@ -37,10 +57,11 @@ export default async function uploadHandler(req: NextApiRequest, res: NextApiRes
       return;
     }
 
-    if (process.env.UPLOAD_KEY !== uploadKey) {
-      res.status(400).json({ error: 'Upload failed: wrong upload key' });
+    if (!isValidUploadKey(uploadKey, process.env.UPLOAD_KEY)) {
+      res.status(401).json({ error: 'Upload failed: wrong upload key' });
       return;
     }
+    releaseUploadAttempt(clientId);
 
     const storage = StorageFactory.getStorage();
     const timestamp = moment().utc().format('YYYYMMDDHHmmss');
