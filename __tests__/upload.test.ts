@@ -9,8 +9,12 @@ import { ZipHelper } from '../apiUtils/helpers/ZipHelper';
 import { HashHelper } from '../apiUtils/helpers/HashHelper';
 import uploadHandler from '../pages/api/upload';
 import {
+  FAILED_UPLOAD_WINDOW_MS,
   MAX_FAILED_UPLOAD_ATTEMPTS,
+  MAX_FAILED_UPLOAD_ATTEMPTS_ALL_CLIENTS,
+  reserveUploadAttempt,
   resetUploadAttemptsForTests,
+  trackedUploadClientsForTests,
 } from '../apiUtils/helpers/UploadKeyHelper';
 
 jest.mock('../apiUtils/database/DatabaseFactory');
@@ -63,6 +67,33 @@ describe('Upload API', () => {
     expect(blocked._getStatusCode()).toBe(429);
     expect(StorageFactory.getStorage).not.toHaveBeenCalled();
     expect((await postUpload('198.51.100.9'))._getStatusCode()).not.toBe(429);
+  });
+
+  it('counts concurrent wrong keys before the body is parsed', async () => {
+    mockFormWithKey('wrong-key');
+    const statuses = await Promise.all(
+      Array.from({ length: MAX_FAILED_UPLOAD_ATTEMPTS + 5 }, () => postUpload())
+    ).then((responses) => responses.map((res) => res._getStatusCode()));
+    expect(statuses.filter((status) => status === 401)).toHaveLength(MAX_FAILED_UPLOAD_ATTEMPTS);
+    expect(statuses.filter((status) => status === 429)).toHaveLength(5);
+  });
+
+  it('blocks every client once the shared limit is reached, so rotating IPs does not help', async () => {
+    mockFormWithKey('wrong-key');
+    for (let i = 0; i < MAX_FAILED_UPLOAD_ATTEMPTS_ALL_CLIENTS; i++) {
+      expect((await postUpload(`198.51.100.${i}`))._getStatusCode()).toBe(401);
+    }
+    expect((await postUpload('192.0.2.1'))._getStatusCode()).toBe(429);
+  });
+
+  it('forgets clients whose window expired', () => {
+    const start = Date.now();
+    for (let i = 0; i < 20; i++) {
+      reserveUploadAttempt(`client-${i}`, start);
+    }
+    expect(trackedUploadClientsForTests()).toBe(20);
+    reserveUploadAttempt('late-client', start + FAILED_UPLOAD_WINDOW_MS + 1);
+    expect(trackedUploadClientsForTests()).toBe(1);
   });
 
   it.each(['', 'abc123def456', 'your-upload-key'])(

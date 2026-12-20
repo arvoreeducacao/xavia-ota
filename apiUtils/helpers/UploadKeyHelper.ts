@@ -4,11 +4,13 @@ import { safeEqual } from './AdminAuthHelper';
 
 export const PUBLISHED_EXAMPLE_UPLOAD_KEYS = ['abc123def456', 'your-upload-key'];
 export const MAX_FAILED_UPLOAD_ATTEMPTS = 10;
+export const MAX_FAILED_UPLOAD_ATTEMPTS_ALL_CLIENTS = 100;
 export const FAILED_UPLOAD_WINDOW_MS = 15 * 60 * 1000;
 
-type FailedAttempts = { count: number; resetAt: number };
+type AttemptWindow = { count: number; resetAt: number };
 
-const failedAttemptsByClient = new Map<string, FailedAttempts>();
+const attemptsByClient = new Map<string, AttemptWindow>();
+let attemptsAllClients: AttemptWindow | undefined;
 
 export function isUploadKeyConfigured(uploadKey: string | undefined): uploadKey is string {
   return !!uploadKey && !PUBLISHED_EXAMPLE_UPLOAD_KEYS.includes(uploadKey);
@@ -26,33 +28,52 @@ export function uploadClientId(req: NextApiRequest): string {
   return req.socket?.remoteAddress ?? 'unknown';
 }
 
-function currentAttempts(clientId: string, now: number): FailedAttempts | undefined {
-  const attempts = failedAttemptsByClient.get(clientId);
-  if (attempts && attempts.resetAt <= now) {
-    failedAttemptsByClient.delete(clientId);
-    return undefined;
+function pruneExpired(now: number): void {
+  if (attemptsAllClients && attemptsAllClients.resetAt <= now) {
+    attemptsAllClients = undefined;
   }
-  return attempts;
+  attemptsByClient.forEach((attempts, clientId) => {
+    if (attempts.resetAt <= now) {
+      attemptsByClient.delete(clientId);
+    }
+  });
 }
 
-export function isUploadClientBlocked(clientId: string, now = Date.now()): boolean {
-  const attempts = currentAttempts(clientId, now);
-  return !!attempts && attempts.count >= MAX_FAILED_UPLOAD_ATTEMPTS;
-}
-
-export function registerFailedUploadAttempt(clientId: string, now = Date.now()): void {
-  const attempts = currentAttempts(clientId, now);
-  if (attempts) {
-    attempts.count += 1;
-    return;
+export function reserveUploadAttempt(clientId: string, now = Date.now()): boolean {
+  pruneExpired(now);
+  const clientAttempts = attemptsByClient.get(clientId);
+  if (
+    (clientAttempts && clientAttempts.count >= MAX_FAILED_UPLOAD_ATTEMPTS) ||
+    (attemptsAllClients && attemptsAllClients.count >= MAX_FAILED_UPLOAD_ATTEMPTS_ALL_CLIENTS)
+  ) {
+    return false;
   }
-  failedAttemptsByClient.set(clientId, { count: 1, resetAt: now + FAILED_UPLOAD_WINDOW_MS });
+  const resetAt = now + FAILED_UPLOAD_WINDOW_MS;
+  if (clientAttempts) {
+    clientAttempts.count += 1;
+  } else {
+    attemptsByClient.set(clientId, { count: 1, resetAt });
+  }
+  if (attemptsAllClients) {
+    attemptsAllClients.count += 1;
+  } else {
+    attemptsAllClients = { count: 1, resetAt };
+  }
+  return true;
 }
 
-export function clearFailedUploadAttempts(clientId: string): void {
-  failedAttemptsByClient.delete(clientId);
+export function releaseUploadAttempt(clientId: string): void {
+  attemptsByClient.delete(clientId);
+  if (attemptsAllClients && attemptsAllClients.count > 0) {
+    attemptsAllClients.count -= 1;
+  }
+}
+
+export function trackedUploadClientsForTests(): number {
+  return attemptsByClient.size;
 }
 
 export function resetUploadAttemptsForTests(): void {
-  failedAttemptsByClient.clear();
+  attemptsByClient.clear();
+  attemptsAllClients = undefined;
 }

@@ -10,11 +10,10 @@ import AdmZip from 'adm-zip';
 import { ZipHelper } from '../../apiUtils/helpers/ZipHelper';
 import { HashHelper } from '../../apiUtils/helpers/HashHelper';
 import {
-  clearFailedUploadAttempts,
-  isUploadClientBlocked,
   isUploadKeyConfigured,
   isValidUploadKey,
-  registerFailedUploadAttempt,
+  releaseUploadAttempt,
+  reserveUploadAttempt,
   uploadClientId,
 } from '../../apiUtils/helpers/UploadKeyHelper';
 
@@ -38,7 +37,7 @@ export default async function uploadHandler(req: NextApiRequest, res: NextApiRes
   }
 
   const clientId = uploadClientId(req);
-  if (isUploadClientBlocked(clientId)) {
+  if (!reserveUploadAttempt(clientId)) {
     res.status(429).json({ error: 'Too many failed upload attempts, try again later' });
     return;
   }
@@ -59,11 +58,10 @@ export default async function uploadHandler(req: NextApiRequest, res: NextApiRes
     }
 
     if (!isValidUploadKey(uploadKey, process.env.UPLOAD_KEY)) {
-      registerFailedUploadAttempt(clientId);
       res.status(401).json({ error: 'Upload failed: wrong upload key' });
       return;
     }
-    clearFailedUploadAttempts(clientId);
+    releaseUploadAttempt(clientId);
 
     const storage = StorageFactory.getStorage();
     const timestamp = moment().utc().format('YYYYMMDDHHmmss');
